@@ -1,0 +1,4 @@
+.env
+output_voice/*
+!output_voice/.gitkeep
+__pycache__/
