@@ -13,7 +13,7 @@ import wave
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import aiohttp
 import miniaudio
@@ -26,9 +26,9 @@ from wyoming.tts import Synthesize
 
 _LOGGER = logging.getLogger("wyoming-voxtral-tts")
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 DEFAULT_API_BASE = "https://api.mistral.ai"
-DEFAULT_MODEL = "voxtral-mini-tts-3-0"
+DEFAULT_MODEL = "voxtral-mini-tts-3-1"
 DEFAULT_VOICE = "fr_marie_neutral"
 SECRET_FILE = Path("/run/secrets/mistral_api_key")
 
@@ -38,6 +38,11 @@ RESPONSE_FORMATS = ("mp3", "wav", "flac")
 # Format PCM envoyé à Home Assistant : 24 kHz, 16 bits, mono
 RATE, WIDTH, CHANNELS = 24000, 2, 1
 CHUNK_BYTES = 2048 * WIDTH * CHANNELS
+
+# Émotions proposées pour les voix françaises Voxtral 3 (les mêmes que Marie, Voxtral 2).
+# Elles sont annoncées comme des voix "voice_3159:happy", traduites en balise dans le texte.
+EMOTIONS = ("happy", "excited", "curious", "sad", "angry")
+VOXTRAL3_PREFIX = "voice_"
 
 ATTRIBUTION = Attribution(name="Mistral AI", url="https://mistral.ai/")
 
@@ -142,6 +147,18 @@ def language_tag(value: str) -> str:
     return tag
 
 
+def announced_languages(languages: List[str]) -> List[str]:
+    """Regroupe les voix françaises sous "fr" et "fr-FR".
+
+    Home Assistant classe les voix par code exact, alors que l'API déclare
+    certaines voix en "fr" et d'autres en "fr_fr".
+    """
+    tags = [language_tag(lang) for lang in languages]
+    if any(tag.split("-")[0] == "fr" for tag in tags):
+        tags += ["fr", "fr-FR"]
+    return list(dict.fromkeys(tags))
+
+
 def make_voice(name: str, description: str, languages: List[str]) -> TtsVoice:
     if not languages:
         # Repli : préfixe du slug, ex. "fr_marie_neutral" -> "fr"
@@ -153,8 +170,40 @@ def make_voice(name: str, description: str, languages: List[str]) -> TtsVoice:
         attribution=ATTRIBUTION,
         installed=True,
         version=None,
-        languages=[language_tag(lang) for lang in languages],
+        languages=announced_languages(languages),
     )
+
+
+def split_emotion(voice: str) -> Tuple[str, Optional[str]]:
+    """'voice_3159:happy' -> ('voice_3159', 'happy') ; sinon la voix telle quelle."""
+    voice_id, _, emotion = voice.rpartition(":")
+    if voice_id and emotion in EMOTIONS:
+        return voice_id, emotion
+    return voice, None
+
+
+def add_emotion(text: str, emotion: Optional[str]) -> str:
+    """Ajoute la balise d'émotion, sauf si le texte commence déjà par une balise."""
+    if not emotion or text.startswith("[emotion="):
+        return text
+    return f"[emotion={emotion}]{text}"
+
+
+def emotion_voices(voices: Dict[str, TtsVoice]) -> Dict[str, TtsVoice]:
+    """Variantes d'émotion des voix françaises Voxtral 3."""
+    used = {voice.description for voice in voices.values()}
+    variants: Dict[str, TtsVoice] = {}
+    for name, voice in voices.items():
+        if not name.startswith(VOXTRAL3_PREFIX) or "fr" not in voice.languages:
+            continue
+        for emotion in EMOTIONS:
+            label = f"{voice.description} - {emotion.capitalize()}"
+            if label in used:
+                # "Marie - Happy" existe déjà parmi les voix Voxtral 2
+                label = f"{voice.description} (Voxtral 3) - {emotion.capitalize()}"
+            variant = f"{name}:{emotion}"
+            variants[variant] = make_voice(variant, label, voice.languages)
+    return variants
 
 
 async def load_voices(client: MistralTTS, default_voice: str) -> List[TtsVoice]:
@@ -167,7 +216,13 @@ async def load_voices(client: MistralTTS, default_voice: str) -> List[TtsVoice]:
                 voices[name] = make_voice(
                     name, item.get("name") or name, item.get("languages") or []
                 )
-        _LOGGER.info("%s voix récupérées depuis l'API", len(voices))
+        variants = emotion_voices(voices)
+        _LOGGER.info(
+            "%s voix récupérées depuis l'API, %s variantes d'émotion ajoutées",
+            len(voices),
+            len(variants),
+        )
+        voices.update(variants)
     except MistralError as err:
         _LOGGER.warning("Liste des voix indisponible (%s) : seule la voix configurée", err)
 
@@ -251,11 +306,14 @@ class VoxtralEventHandler(AsyncEventHandler):
         await self.write_event(AudioStop().event())
         return True
 
-    async def _synthesize(self, text: str, voice_id: str) -> bytes:
+    async def _synthesize(self, text: str, voice: str) -> bytes:
+        voice_id, emotion = split_emotion(voice)
+        text = add_emotion(text, emotion)
+
         base_path: Optional[Path] = None
         if self.record_dir:
             base_path = self.record_dir / datetime.now().strftime("%Y%m%d-%H%M%S-%f")
-            save_file(base_path.with_suffix(".txt"), f"voix : {voice_id}\n{text}\n".encode())
+            save_file(base_path.with_suffix(".txt"), f"voix : {voice}\n{text}\n".encode())
 
         start = time.monotonic()
         audio = await self.client.speech(text, voice_id)
@@ -270,7 +328,7 @@ class VoxtralEventHandler(AsyncEventHandler):
         _LOGGER.info(
             "%s caractères, voix=%s, audio %.1f s, réponse en %.2f s",
             len(text),
-            voice_id,
+            voice,
             len(pcm) / (RATE * WIDTH * CHANNELS),
             elapsed,
         )

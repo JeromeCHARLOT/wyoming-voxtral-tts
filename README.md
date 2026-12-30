@@ -25,7 +25,7 @@ Après une modification de `.env` : `docker compose up -d` (un `restart` ne suff
 | Variable          | Défaut                 | Rôle |
 |-------------------|------------------------|------|
 | `MISTRAL_API_KEY` | (obligatoire)          | Secret envoyé en `Authorization: Bearer` |
-| `VOXTRAL_MODEL`   | `voxtral-mini-tts-3-0` | Modèle de synthèse |
+| `VOXTRAL_MODEL`   | `voxtral-mini-tts-3-1` | Modèle de synthèse |
 | `VOICE_ID`        | `fr_marie_neutral`     | Voix par défaut |
 | `RESPONSE_FORMAT` | `mp3`                  | `mp3`, `wav` ou `flac` |
 | `RECORD_AUDIO`    | `false`                | Enregistre les requêtes dans `output_voice/` |
@@ -36,6 +36,15 @@ Après une modification de `.env` : `docker compose up -d` (un `restart` ne suff
 
 Au démarrage, le serveur lit `GET /v2/audio/voices` et annonce les voix à Home
 Assistant, `VOICE_ID` en premier. Si l'appel échoue, seule `VOICE_ID` est annoncée.
+Les voix françaises sont annoncées à la fois en `fr` et en `fr-FR`, pour apparaître
+toutes dans Home Assistant quelle que soit la variante choisie dans le pipeline.
+
+Les 6 voix françaises Voxtral 3 ont aussi des variantes d'émotion : happy, excited,
+curious, sad et angry. Exemple : « Julien - Happy », soit `voice_3159:happy` dans
+`VOICE_ID`. Le serveur ajoute la balise `[emotion=happy]` au début du texte. À réserver
+aux phrases courtes : selon Mistral, une balise devant une longue phrase peut couper
+l'audio à une virgule.
+
 Après un échec ou l'ajout d'une voix : `docker compose restart`, puis recharger
 l'intégration dans Home Assistant.
 
