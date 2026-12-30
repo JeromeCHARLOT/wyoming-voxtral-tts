@@ -26,7 +26,7 @@ from wyoming.tts import Synthesize
 
 _LOGGER = logging.getLogger("wyoming-voxtral-tts")
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 DEFAULT_API_BASE = "https://api.mistral.ai"
 DEFAULT_MODEL = "voxtral-mini-tts-3-1"
 DEFAULT_VOICE = "fr_marie_neutral"
@@ -41,8 +41,12 @@ CHUNK_BYTES = 2048 * WIDTH * CHANNELS
 
 # Émotions proposées pour les voix françaises Voxtral 3 (les mêmes que Marie, Voxtral 2).
 # Elles sont annoncées comme des voix "voice_3159:happy", traduites en balise dans le texte.
-EMOTIONS = ("happy", "excited", "curious", "sad", "angry")
+# "whisper" (chuchotement) n'est pas documenté par Mistral, mais fonctionne avec le 3.1.
+WHISPER = "whisper"
+EMOTIONS = ("happy", "excited", "curious", "sad", "angry", WHISPER)
 VOXTRAL3_PREFIX = "voice_"
+# Voix Voxtral 2 : ses émotions existent déjà comme voix, sauf le chuchotement
+MARIE_NEUTRAL = "fr_marie_neutral"
 
 ATTRIBUTION = Attribution(name="Mistral AI", url="https://mistral.ai/")
 
@@ -190,16 +194,21 @@ def add_emotion(text: str, emotion: Optional[str]) -> str:
 
 
 def emotion_voices(voices: Dict[str, TtsVoice]) -> Dict[str, TtsVoice]:
-    """Variantes d'émotion des voix françaises Voxtral 3."""
+    """Variantes d'émotion des voix françaises Voxtral 3, et chuchotement de Marie."""
     used = {voice.description for voice in voices.values()}
     variants: Dict[str, TtsVoice] = {}
+    if MARIE_NEUTRAL in voices:
+        label = f"Marie - {WHISPER.capitalize()}"
+        used.add(label)
+        variant = f"{MARIE_NEUTRAL}:{WHISPER}"
+        variants[variant] = make_voice(variant, label, voices[MARIE_NEUTRAL].languages)
     for name, voice in voices.items():
         if not name.startswith(VOXTRAL3_PREFIX) or "fr" not in voice.languages:
             continue
         for emotion in EMOTIONS:
             label = f"{voice.description} - {emotion.capitalize()}"
             if label in used:
-                # "Marie - Happy" existe déjà parmi les voix Voxtral 2
+                # "Marie - Happy" et "Marie - Whisper" désignent déjà la voix Voxtral 2
                 label = f"{voice.description} (Voxtral 3) - {emotion.capitalize()}"
             variant = f"{name}:{emotion}"
             variants[variant] = make_voice(variant, label, voice.languages)

@@ -40,10 +40,14 @@ Les voix françaises sont annoncées à la fois en `fr` et en `fr-FR`, pour appa
 toutes dans Home Assistant quelle que soit la variante choisie dans le pipeline.
 
 Les 6 voix françaises Voxtral 3 ont aussi des variantes d'émotion : happy, excited,
-curious, sad et angry. Exemple : « Julien - Happy », soit `voice_3159:happy` dans
+curious, sad, angry et whisper. Exemple : « Julien - Happy », soit `voice_3159:happy` dans
 `VOICE_ID`. Le serveur ajoute la balise `[emotion=happy]` au début du texte. À réserver
 aux phrases courtes : selon Mistral, une balise devant une longue phrase peut couper
 l'audio à une virgule.
+
+« Whisper » fait chuchoter la voix. « Marie - Whisper » (`fr_marie_neutral:whisper`)
+existe aussi pour la voix par défaut. Mistral ne documente pas cette balise : elle peut
+cesser de fonctionner, et la phrase serait alors dite normalement.
 
 Après un échec ou l'ajout d'une voix : `docker compose restart`, puis recharger
 l'intégration dans Home Assistant.
